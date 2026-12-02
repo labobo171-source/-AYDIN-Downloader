@@ -102,7 +102,5 @@ internal class SpiderCoreApi private constructor(
             val port = listen.substringAfterLast(':').toIntOrNull() ?: 10820
             return SpiderCoreApi("http://127.0.0.1:$port", token)
         }
-
-        fun accountCount(context: Context): Int = connect(context).accountCount()
     }
 }
