@@ -91,10 +91,23 @@ internal class SpiderCoreApi private constructor(
             val tokenFile = File(dataDir, "local-api.token")
             val deadline = System.currentTimeMillis() + 20_000
             while (System.currentTimeMillis() < deadline && (!tokenFile.isFile || tokenFile.length() == 0L)) {
+                if (!Mobile.running()) {
+                    val detail = runCatching { Mobile.lastError() }.getOrNull().orEmpty()
+                    throw IllegalStateException(
+                        if (detail.isNotBlank()) "هستهٔ Firefox Spider هنگام راه‌اندازی متوقف شد: $detail"
+                        else "هستهٔ Firefox Spider پیش از آماده شدن API متوقف شد؛ گزارش داخلی هسته خالی است"
+                    )
+                }
                 Thread.sleep(250)
             }
             val token = tokenFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
-            if (token.isBlank()) throw IllegalStateException("هستهٔ Firefox Spider پاسخ نداد؛ توکن API محلی ساخته نشد")
+            if (token.isBlank()) {
+                val detail = runCatching { Mobile.lastError() }.getOrNull().orEmpty()
+                throw IllegalStateException(
+                    if (detail.isNotBlank()) "توکن API محلی ساخته نشد: $detail"
+                    else "هسته اجراست اما توکن API محلی پس از ۲۰ ثانیه ساخته نشد"
+                )
+            }
             val configFile = File(dataDir, "config.json")
             val config = if (configFile.isFile) runCatching { JSONObject(configFile.readText()) }.getOrNull() else null
             val listen = config?.optJSONObject("dashboard")?.optString("listen")
