@@ -147,6 +147,7 @@ private fun AydinApp() {
     var items by remember { mutableStateOf(readDownloads(context)) }
     var message by remember { mutableStateOf<String?>(null) }
     val pendingShare by PendingShare.url.collectAsState()
+    val engineItems by SegmentedDownloadEngine.items.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -174,7 +175,7 @@ private fun AydinApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val id = enqueueDownload(context, pendingShare ?: "")
+                        val id = SegmentedDownloadEngine.enqueue(context, pendingShare ?: "")
                         message = if (id != null) "دانلود به صف اضافه شد" else "لینک مستقیم معتبر نیست"
                         PendingShare.set(null)
                         if (id != null) selected = 1
@@ -219,27 +220,31 @@ private fun AydinApp() {
                     0 -> HomeScreen(
                         url, { url = it },
                         {
-                            val id = enqueueDownload(context, url)
+                            val id = SegmentedDownloadEngine.enqueue(context, url)
                             message = if (id != null) "دانلود به صف اضافه شد" else "لینک معتبر HTTP یا HTTPS وارد کنید"
                             if (id != null) { url = ""; selected = 1 }
                         },
-                        items.count { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING },
-                        items.count { it.status == DownloadManager.STATUS_SUCCESSFUL },
+                        items.count { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING } + engineItems.count { it.state == "running" || it.state == "queued" },
+                        items.count { it.status == DownloadManager.STATUS_SUCCESSFUL } + engineItems.count { it.state == "completed" },
                         { selected = 2 }
                     )
                     1 -> DownloadsScreen(
-                        items, { items = readDownloads(context) },
+                        items, engineItems, { items = readDownloads(context) },
                         { item -> enqueueDownload(context, item.sourceUri); items = readDownloads(context) },
                         { item ->
                             (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(item.id)
                             items = readDownloads(context)
                         },
-                        { item -> openDownloaded(context, item) }
+                        { item -> openDownloaded(context, item) },
+                        { id -> SegmentedDownloadEngine.pause(id) },
+                        { id -> SegmentedDownloadEngine.resume(id) },
+                        { id -> SegmentedDownloadEngine.cancel(id) },
+                        { id, limit -> SegmentedDownloadEngine.setSpeedLimit(id, limit) }
                     )
                     2 -> BrowserScreen(
                         browserAddress, { browserAddress = it },
                         { link ->
-                            val id = enqueueDownload(context, link)
+                            val id = SegmentedDownloadEngine.enqueue(context, link)
                             message = if (id != null) "لینک به دانلودها اضافه شد" else "این لینک مستقیم و قابل دانلود نیست"
                             if (id != null) selected = 1
                         }
@@ -367,18 +372,63 @@ private fun FeatureRow(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 
 @Composable
 private fun DownloadsScreen(
-    items: List<DownloadItem>, onRefresh: () -> Unit,
+    items: List<DownloadItem>, engineItems: List<EngineDownload>, onRefresh: () -> Unit,
     onRetry: (DownloadItem) -> Unit, onRemove: (DownloadItem) -> Unit,
-    onOpen: (DownloadItem) -> Unit
+    onOpen: (DownloadItem) -> Unit,
+    onPause: (String) -> Unit, onResume: (String) -> Unit,
+    onCancel: (String) -> Unit, onSpeed: (String, Long) -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("مدیریت دانلودها", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, null, tint = Cyan) }
         }
-        if (items.isEmpty()) EmptyState("هنوز دانلودی ثبت نشده است", "یک لینک مستقیم وارد کنید یا از مرورگر استفاده کنید")
+        if (items.isEmpty() && engineItems.isEmpty()) EmptyState("هنوز دانلودی ثبت نشده است", "یک لینک مستقیم وارد کنید یا از مرورگر استفاده کنید")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-            items(items, key = { it.id }) { item ->
+            items(engineItems, key = { "engine-" + it.id }) { task ->
+                var limited by remember(task.id) { mutableStateOf(false) }
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (task.state == "completed") Icons.Default.CheckCircle else Icons.Default.Downloading, null, tint = Cyan)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(task.fileName, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(when(task.state) {
+                                    "queued" -> "در صف دانلود"
+                                    "checking" -> "بررسی پشتیبانی چندبخشی"
+                                    "running" -> "در حال دانلود"
+                                    "paused" -> "متوقف‌شده"
+                                    "completed" -> "تکمیل شد"
+                                    "failed" -> "خطا: " + (task.error ?: "نامشخص")
+                                    "cancelled" -> "لغو شد"
+                                    else -> task.state
+                                }, color = Muted, fontSize = 11.sp)
+                            }
+                            if (task.state == "running" || task.state == "checking") {
+                                IconButton(onClick = { onPause(task.id) }) { Icon(Icons.Default.Pause, "توقف", tint = Cyan) }
+                            } else if (task.state == "paused") {
+                                IconButton(onClick = { onResume(task.id) }) { Icon(Icons.Default.PlayArrow, "ادامه", tint = Cyan) }
+                            }
+                            if (task.state != "completed" && task.state != "cancelled") {
+                                IconButton(onClick = { onCancel(task.id) }) { Icon(Icons.Default.Close, "لغو", tint = Muted) }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(progress = { task.progress }, modifier = Modifier.fillMaxWidth().height(5.dp), color = Cyan, trackColor = Color(0xFF26364A))
+                        Spacer(Modifier.height(5.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(formatBytes(task.downloaded) + " / " + if (task.total > 0) formatBytes(task.total) else "نامشخص", color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                            Text(formatBytes(task.speedBytesPerSecond) + "/s", color = Cyan, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = {
+                            limited = !limited
+                            onSpeed(task.id, if (limited) 512L * 1024L else 0L)
+                        }) { Text(if (limited) "محدودیت سرعت: 512 KB/s" else "سرعت: بدون محدودیت", color = Purple, fontSize = 11.sp) }
+                    }
+                }
+            }
+            items(items, key = { "native-" + it.id }) { item ->
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
