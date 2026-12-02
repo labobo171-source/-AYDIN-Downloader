@@ -49,7 +49,7 @@ private val Muted = Color(0xFF91A4BA)
 
 data class DownloadItem(
     val id: Long, val title: String, val status: Int,
-    val downloaded: Long, val total: Long, val localUri: String?
+    val downloaded: Long, val total: Long, val sourceUri: String, val localUri: String?
 ) {
     val progress: Float get() = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
     val statusText: String get() = when (status) {
@@ -118,11 +118,12 @@ private fun readDownloads(context: Context): List<DownloadItem> {
         val bytesCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
         val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
         val localCol = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+        val sourceCol = it.getColumnIndex(DownloadManager.COLUMN_URI)
         while (it.moveToNext()) {
             result.add(DownloadItem(
                 it.getLong(idCol), it.getString(titleCol) ?: "فایل بدون نام",
                 it.getInt(statusCol), it.getLong(bytesCol), it.getLong(totalCol),
-                if (localCol >= 0) it.getString(localCol) else null
+                it.getString(sourceCol) ?: "", if (localCol >= 0) it.getString(localCol) else null
             ))
         }
     }
@@ -194,7 +195,7 @@ private fun AydinApp() {
                     )
                     1 -> DownloadsScreen(
                         items, { items = readDownloads(context) },
-                        { item -> enqueueDownload(context, item.toString()); items = readDownloads(context) },
+                        { item -> enqueueDownload(context, item.sourceUri); items = readDownloads(context) },
                         { item ->
                             (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(item.id)
                             items = readDownloads(context)
