@@ -583,8 +583,45 @@ private fun FilesScreen(
 
 @Composable
 private fun SettingsScreen() {
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("تنظیمات", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Security, null, tint = Cyan, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("اتصال به Arman VPN", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("اجرای برنامه VPN جداگانه برای محافظت از مرورگر و دانلودها", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        val launch = context.packageManager.getLaunchIntentForPackage("com.arman.firefoxvpn")
+                        if (launch != null) {
+                            runCatching { context.startActivity(launch) }
+                        } else {
+                            val download = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/armanlife/arman-vpn-client/releases/latest"))
+                            runCatching { context.startActivity(download) }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg),
+                    shape = RoundedCornerShape(13.dp)
+                ) {
+                    Icon(Icons.Default.Shield, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("باز کردن Arman VPN / دریافت برنامه", fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "اگر Arman VPN نصب باشد باز می‌شود؛ در غیر این صورت صفحه دریافت نسخه اندروید باز خواهد شد. پس از اتصال VPN، ترافیک AYDIN نیز از آن عبور می‌کند، مگر اینکه در Split Tunneling مستثنا شده باشد.",
+                    color = Muted, fontSize = 11.sp
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         FeatureRow(Icons.Default.Security, "حریم خصوصی", "دانلودها مستقیماً روی دستگاه ذخیره می‌شوند")
         FeatureRow(Icons.Default.Folder, "مسیر ذخیره", "حافظه داخلی / Download / AYDIN")
