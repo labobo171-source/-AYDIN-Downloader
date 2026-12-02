@@ -43,3 +43,7 @@ A true single-APK integration needs a tested per-socket bypass design: the Go co
 6. Verify disconnect/revoke behavior, network changes, and that core traffic itself does not loop into the VPN.
 
 Until all gates pass, do not label a UI control as a working VPN connection.
+
+## Additional socket-protection finding
+
+The Go core already centralizes several direct socket paths through `core/internal/egress` (`Dialer`, `ClientDialer`, and `ListenUDP`), whose `Control` callback runs before connect. However, Android currently compiles `egress_other.go` (`//go:build !windows && !darwin && (!linux || android)`), whose comment explicitly says Android relies on the app excluding itself from the VPN; the desktop interface-binding implementation is not built on Android. A possible single-package design is therefore to add an Android-specific socket-protection hook to this egress layer and wire it to `VpnService.protect(fd)` through the gomobile/native boundary. This is only a candidate design: it is not sufficient until every core outbound path, including UDP/QUIC and any dialer that bypasses egress, is audited and tested. The package's existing desktop `Control` support is not proof that Android sockets are currently protected.
