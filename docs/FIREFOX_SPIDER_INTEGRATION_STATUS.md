@@ -44,9 +44,19 @@ Relevant VPN-source commits:
 - Fixed the CI order so JDK is installed before `gomobile bind`.
 - These changes have only been committed to the feature branch. GitHub currently reports zero Actions runs for this branch, so Kotlin compilation, native linking, AAR generation and APK assembly are not verified.
 
-## Important remaining blocker
+## Firefox Account sign-in added (not yet build/device verified)
 
-The Firefox Spider account sign-in flow is not yet ported. Its original Android app uses a WebView/WebChannel login to `accounts.firefox.com`, then exchanges the Firefox session through the core's authenticated local API. AYDIN currently has the VPN service and connect control, but no account screen or token/session exchange. A tunnel can start without proving that the upstream proxy is authenticated; the account flow must be integrated and tested before calling this a working VPN release.
+- Added a native Android sign-in screen that opens Mozilla's official `accounts.firefox.com` page inside AYDIN.
+- Added an origin-restricted AndroidX WebMessageListener for the Firefox WebChannel. It accepts only the 64-character FxA session token message from the top-level Firefox Accounts origin; the token is kept in memory and sent directly to the core's authenticated loopback API.
+- Added the Spider core API client for opening/closing its sign-in proxy, starting browser sign-in, polling the sign-in state, and cancelling an unfinished sign-in.
+- Added a local-only Android network security exception for the core API at 127.0.0.1; all other cleartext traffic remains disabled.
+- Added an AYDIN home-screen action to sign in/add a Firefox account.
+- VPN startup now checks for an enabled account in the ready state before establishing the device-wide tunnel.
+- The WebView uses the core's sign-in proxy when AndroidX WebKit supports proxy override; otherwise it falls back to the WebView's normal network path.
+
+## Remaining verification gates
+
+The sign-in and VPN service source changes are committed, but no Android build or device test has run yet. In particular, we have not verified the AndroidX WebKit WebMessageListener/ProxyController integration against the actual installed WebView, the generated gomobile API signatures, the native tun2socks link, the Firefox WebChannel token exchange, or a successful end-to-end VPN route. Do not treat this branch as a release APK until those checks pass.
 
 ## AYDIN integration gates
 
