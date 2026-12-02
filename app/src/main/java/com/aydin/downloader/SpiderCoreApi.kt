@@ -5,6 +5,8 @@ import mobile.Mobile
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
 
 internal class SpiderCoreApi private constructor(
@@ -83,9 +85,29 @@ internal class SpiderCoreApi private constructor(
     )
 
     companion object {
+        private fun prepareDashboardPort(dataDir: File) {
+            if (!dataDir.exists() && !dataDir.mkdirs()) {
+                throw IllegalStateException("پوشهٔ دادهٔ Firefox Spider ساخته نشد")
+            }
+            // Pick an available loopback port instead of the core's fixed
+            // default (10820), which may be occupied by another local service.
+            val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            val configFile = File(dataDir, "config.json")
+            val config = if (configFile.isFile) {
+                runCatching { JSONObject(configFile.readText()) }.getOrElse {
+                    throw IllegalStateException("فایل تنظیمات Firefox Spider قابل خواندن نیست: ${it.message}")
+                }
+            } else JSONObject()
+            val dashboard = config.optJSONObject("dashboard") ?: JSONObject()
+            dashboard.put("listen", "127.0.0.1:$port")
+            config.put("dashboard", dashboard)
+            configFile.writeText(config.toString(), Charsets.UTF_8)
+        }
+
         fun connect(context: Context): SpiderCoreApi {
             val dataDir = File(context.filesDir, "firefox-spider")
             if (!Mobile.running()) {
+                prepareDashboardPort(dataDir)
                 Mobile.start(dataDir.absolutePath, false)
             }
             val tokenFile = File(dataDir, "local-api.token")
