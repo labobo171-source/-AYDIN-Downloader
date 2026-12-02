@@ -47,3 +47,30 @@ Until all gates pass, do not label a UI control as a working VPN connection.
 ## Additional socket-protection finding
 
 The Go core already centralizes several direct socket paths through `core/internal/egress` (`Dialer`, `ClientDialer`, and `ListenUDP`), whose `Control` callback runs before connect. However, Android currently compiles `egress_other.go` (`//go:build !windows && !darwin && (!linux || android)`), whose comment explicitly says Android relies on the app excluding itself from the VPN; the desktop interface-binding implementation is not built on Android. A possible single-package design is therefore to add an Android-specific socket-protection hook to this egress layer and wire it to `VpnService.protect(fd)` through the gomobile/native boundary. This is only a candidate design: it is not sufficient until every core outbound path, including UDP/QUIC and any dialer that bypasses egress, is audited and tested. The package's existing desktop `Control` support is not proof that Android sockets are currently protected.
+
+
+## Second-pass outbound-socket audit (upstream commit feb27ff096b8b200473999c100fa62a184b13972)
+
+A repository-wide code search found additional core-owned sockets that do not all pass through the existing `egress` abstraction:
+
+- `core/internal/tun/relay.go`: SOCKS5 TCP dialer is constructed with a plain `net.Dialer`.
+- `core/internal/tun/socks5udp.go`: SOCKS5 UDP association opens its control TCP socket with a plain `net.Dialer`, then opens its relay socket with `net.DialUDP`.
+- `core/internal/proxy/socks_udp.go`: server-side UDP associate binds a UDP listener with `net.ListenUDP`; this socket is an inbound local listener and should not be mistaken for an outbound core socket.
+- `core/internal/proxy/upstream_h3.go`: HTTP/3 proxy uses `egress.ListenUDP`; this is an existing centralized egress path.
+- `core/internal/controlplane/client.go` and `core/internal/service/network.go`: API and relay TCP connections use custom dialers/resolver paths; these need to be traced to the final socket creation call, not assumed protected from the type name alone.
+- `core/internal/tunapi/socket_unix.go`: local Unix-domain control socket; it is not internet egress.
+- Tests and diagnostic CLI commands also use direct `net.Dial` / `quic.DialAddr`; these must be separated from production Android call paths.
+
+The Android build tag selects `egress_other.go`, whose documented design assumes whole-package self-exclusion. Thus the proposed Android hook cannot be limited to `egress.Control`: production paths using `net.Dialer`, `net.DialUDP`, and any resolver-specific dialers must be migrated or otherwise protected. UDP/QUIC is particularly important because a TCP-only fix would leave VPN bootstrap or HTTP/3 unable to reach its upstream.
+
+## Safe next implementation sequence
+
+1. Keep this branch as an audit/integration branch; do not merge a partially working VPN.
+2. Add an Android-only socket-protection bridge to the native service and expose a narrow callback to the Go mobile core.
+3. Replace every production core-owned outbound TCP/UDP socket creation with a shared Android-aware dialer/socket factory; leave inbound TUN/SOCKS listeners and local Unix sockets alone.
+4. Add tests proving protected core sockets reach the physical network while ordinary AYDIN WebView/downloader traffic enters the TUN.
+5. Only then change the VPN builder so the AYDIN package is no longer excluded.
+6. Port the upstream VPN service lifecycle, consent flow, foreground notification and native tunnel library; integrate its Go AAR and NDK build in CI.
+7. Test on a real Android device with packet/endpoint checks before producing a distributable APK.
+
+This second-pass audit is not a code implementation. It narrows the blocker: socket protection must cover more than the Go `egress` package.
