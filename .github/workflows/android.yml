@@ -34,7 +34,14 @@ jobs:
         shell: bash
         run: |
           ndk="30.0.16248370"
+          set +o pipefail
           yes | sdkmanager "ndk;${ndk}" > /dev/null
+          sdkmanager_status=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "${sdkmanager_status}" -ne 0 ]; then
+            echo "sdkmanager failed with exit code ${sdkmanager_status}" >&2
+            exit "${sdkmanager_status}"
+          fi
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ndk}" >> "${GITHUB_ENV}"
           go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
           go install golang.org/x/mobile/cmd/gobind@v0.0.0-20260908204917-8b95e45f8d3e
