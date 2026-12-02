@@ -106,6 +106,19 @@ class FirefoxSignInActivity : Activity() {
     }
 
     private fun begin() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            status.text = "نسخهٔ WebView دستگاه برای ورود امن پشتیبانی کافی ندارد."
+            return
+        }
+        WebViewCompat.addWebMessageListener(
+            webView,
+            "AydinFxa",
+            setOf("https://accounts.firefox.com")
+        ) { _, message, _, isMainFrame, _ ->
+            if (!isMainFrame) return@addWebMessageListener
+            handleWebChannel(message.data)
+        }
+
         Thread({
             try {
                 val core = SpiderCoreApi.connect(this)
@@ -129,19 +142,6 @@ class FirefoxSignInActivity : Activity() {
                 main.post { status.text = "خطا در آماده‌سازی ورود: ${error.message ?: "خطای نامشخص"}" }
             }
         }, "fxa-signin-init").start()
-
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(
-                webView,
-                "AydinFxa",
-                setOf("https://accounts.firefox.com")
-            ) { _, message, _, isMainFrame, _ ->
-                if (!isMainFrame) return@addWebMessageListener
-                handleWebChannel(message.data)
-            }
-        } else {
-            status.text = "نسخهٔ WebView دستگاه برای ورود امن پشتیبانی کافی ندارد."
-        }
     }
 
     private fun loadSignInPage() {
@@ -182,7 +182,7 @@ class FirefoxSignInActivity : Activity() {
         val id = detail.optString("id")
         val message = detail.optJSONObject("message") ?: return
         val command = message.optString("command")
-        val messageId = message.optString("messageId")
+        val messageId = message.opt("messageId")
         when (command) {
             "fxaccounts:fxa_status" -> reply(id, messageId, command, JSONObject()
                 .put("capabilities", JSONObject()).put("signedInUser", JSONObject.NULL))
@@ -215,8 +215,9 @@ class FirefoxSignInActivity : Activity() {
         }
     }
 
-    private fun reply(id: String, messageId: String, command: String, data: JSONObject) {
-        val js = "window.__armanReply(${JSONObject.quote(id)},${JSONObject.quote(messageId)},${JSONObject.quote(command)},$data);"
+    private fun reply(id: String, messageId: Any?, command: String, data: JSONObject) {
+        val messageIdJson = when (messageId) { is String -> JSONObject.quote(messageId); null -> "null"; else -> messageId.toString() }
+        val js = "window.__armanReply(${JSONObject.quote(id)},$messageIdJson,${JSONObject.quote(command)},$data);"
         runOnUiThread { webView.evaluateJavascript(js, null) }
     }
 
