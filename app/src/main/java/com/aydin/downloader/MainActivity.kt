@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 private val Bg = Color(0xFF080D18)
@@ -62,6 +64,12 @@ data class DownloadItem(
     }
 }
 
+object PendingShare {
+    private val mutableUrl = MutableStateFlow<String?>(null)
+    val url = mutableUrl.asStateFlow()
+    fun set(value: String?) { mutableUrl.value = value }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,7 +85,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
             val sharedUrl = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(text)?.value
-            if (sharedUrl != null) enqueueDownload(this, sharedUrl)
+            if (sharedUrl != null) PendingShare.set(sharedUrl)
         }
     }
 }
@@ -138,6 +146,7 @@ private fun AydinApp() {
     var browserAddress by remember { mutableStateOf("https://www.google.com") }
     var items by remember { mutableStateOf(readDownloads(context)) }
     var message by remember { mutableStateOf<String?>(null) }
+    val pendingShare by PendingShare.url.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -151,6 +160,31 @@ private fun AydinApp() {
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, secondary = Purple, background = Bg, surface = Panel)) {
+        if (pendingShare != null) {
+            AlertDialog(
+                onDismissRequest = { PendingShare.set(null) },
+                containerColor = Panel,
+                title = { Text("دانلود با AYDIN Downloader", color = Color.White) },
+                text = {
+                    Column {
+                        Text("لینک دریافت‌شده آماده است. برای شروع دانلود دکمه زیر را بزنید.", color = Muted)
+                        Spacer(Modifier.height(10.dp))
+                        Text(pendingShare ?: "", color = Cyan, maxLines = 3)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val id = enqueueDownload(context, pendingShare ?: "")
+                        message = if (id != null) "دانلود به صف اضافه شد" else "لینک مستقیم معتبر نیست"
+                        PendingShare.set(null)
+                        if (id != null) selected = 1
+                    }) { Text("شروع دانلود", color = Cyan) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { PendingShare.set(null) }) { Text("انصراف", color = Muted) }
+                }
+            )
+        }
         Scaffold(
             containerColor = Bg,
             bottomBar = {
