@@ -90,14 +90,16 @@ class AydinVpnService : VpnService() {
             }
             throw IllegalStateException("ابتدا از بخش حساب Firefox وارد شوید یا وضعیت حساب را بررسی کنید")
         }
+        // Install Android's protect(fd) callback before the core starts opening
+        // remote sockets; otherwise its initial Mozilla connection can loop
+        // back into the VPN interface and prevent the tunnel from reaching the internet.
+        Mobile.setSocketProtector(protector)
+        Mobile.setSocketProtectionRequired(true)
+
         Mobile.connect()
 
         val mtu = Mobile.tunMTU().takeIf { it > 0 } ?: DEFAULT_MTU
         val config = Mobile.tunConfig(mtu)
-
-        // Protect core-owned sockets before creating the VPN interface.
-        Mobile.setSocketProtector(protector)
-        Mobile.setSocketProtectionRequired(true)
 
         val device = Builder()
             .setSession("AYDIN Firefox Spider VPN")
