@@ -79,10 +79,16 @@ class AydinVpnService : VpnService() {
         if (AydinVpnState.enabled.value) return
 
         if (!Mobile.running()) {
-            Mobile.start(File(filesDir, "firefox-spider").absolutePath, true)
+            Mobile.start(File(filesDir, "firefox-spider").absolutePath, false)
             coreStartedHere = true
-        } else {
-            Mobile.setOn(true)
+        }
+        val accountCount = SpiderCoreApi.connect(this).accountCount()
+        if (accountCount < 1) {
+            if (coreStartedHere) {
+                runCatching { Mobile.stop() }
+                coreStartedHere = false
+            }
+            throw IllegalStateException("ابتدا از بخش حساب Firefox وارد حساب خود شوید")
         }
         Mobile.connect()
 
