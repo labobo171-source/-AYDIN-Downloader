@@ -70,9 +70,8 @@ object SegmentedDownloadEngine {
         if (tasks[id] == null) return
         paused.remove(id)
         if (tasks[id]?.state == "paused") {
-            tasks[id]?.let { tasks[id] = it.copy(state = "queued", error = null) }
+            tasks[id]?.let { tasks[id] = it.copy(state = "running", error = null) }
             publish()
-            queue.execute { runTask(id) }
         }
     }
     fun cancel(id: String) {
