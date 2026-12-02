@@ -28,6 +28,8 @@ jobs:
           cache-dependency-path: third_party/firefox-spider-vpn/core/go.sum
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
       - name: Install pinned Android NDK and gomobile
         shell: bash
         run: |
