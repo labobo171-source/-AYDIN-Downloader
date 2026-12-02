@@ -277,7 +277,7 @@ private fun AydinApp() {
                             runCatching { context.startActivity(viewIntent) }
                         }
                     )
-                    2 -> BrowserScreen(
+                    2 -> TabbedBrowserScreen(
                         browserAddress, { browserAddress = it },
                         { link ->
                             val id = SegmentedDownloadEngine.enqueue(context, link)
