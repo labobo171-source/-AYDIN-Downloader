@@ -159,8 +159,8 @@ object SegmentedDownloadEngine {
         val buffer = ByteArray(64 * 1024)
         var position = start
         var lastUpdate = System.currentTimeMillis()
-        var lastBytes = 0L
         val speedWindow = AtomicLong(0)
+        val totalCounter = transferred.computeIfAbsent(id) { AtomicLong(0) }
         conn.inputStream.use { input ->
             RandomAccessFile(file, "rw").use { output ->
                 output.seek(start)
@@ -182,7 +182,7 @@ object SegmentedDownloadEngine {
                     if (now - lastUpdate >= 700) {
                         val delta = speedWindow.getAndSet(0)
                         tasks[id] = current.copy(downloaded = totalDone, speedBytesPerSecond = delta * 1000L / max(1L, now - lastUpdate), state = "running")
-                        publish(); lastUpdate = now; lastBytes = totalDone
+                        publish(); lastUpdate = now
                     }
                     if (end >= 0 && position > end) break
                 }
