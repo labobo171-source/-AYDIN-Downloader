@@ -1,0 +1,3 @@
+[submodule "third_party/firefox-spider-vpn"]
+	path = third_party/firefox-spider-vpn
+	url = https://github.com/labobo171-source/firefox-spider-vpn.git
