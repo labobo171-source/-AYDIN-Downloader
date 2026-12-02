@@ -44,6 +44,7 @@ object SegmentedDownloadEngine {
     private val cancelled = ConcurrentHashMap.newKeySet<String>()
     private val contexts = ConcurrentHashMap<String, Context>()
     private val limits = ConcurrentHashMap<String, Long>()
+    private val transferred = ConcurrentHashMap<String, AtomicLong>()
     private val mutableItems = MutableStateFlow<List<EngineDownload>>(emptyList())
     val items: StateFlow<List<EngineDownload>> = mutableItems
 
@@ -114,9 +115,11 @@ object SegmentedDownloadEngine {
             val temp = context.cacheDir.resolve("aydin-$id.part")
             if (length > 0) RandomAccessFile(temp, "rw").use { it.setLength(length) }
             val rangeProbe = connection(finalUrl).apply { setRequestProperty("Range", "bytes=0-0") }
-            val supportsRanges = advertisedRanges && rangeProbe.responseCode == HttpURLConnection.HTTP_PARTIAL
-            rangeProbe.inputStream.close()
+            val rangeCode = runCatching { rangeProbe.responseCode }.getOrDefault(500)
+            runCatching { rangeProbe.inputStream.close() }
             rangeProbe.disconnect()
+            val supportsRanges = advertisedRanges && rangeCode == HttpURLConnection.HTTP_PARTIAL
+            transferred[id] = AtomicLong(0)
             tasks[id] = initial.copy(url = finalUrl, total = length, state = "running"); publish()
             if (supportsRanges && length > SEGMENTS * 256L * 1024L) {
                 val jobs = (0 until SEGMENTS).map { part ->
@@ -173,7 +176,7 @@ object SegmentedDownloadEngine {
                     output.write(buffer, 0, read)
                     position += read
                     val current = tasks[id] ?: continue
-                    val totalDone = synchronized(file) { file.length().coerceAtMost(current.total.takeIf { it > 0 } ?: Long.MAX_VALUE) }
+                    val totalDone = totalCounter.addAndGet(read.toLong())
                     val now = System.currentTimeMillis()
                     speedWindow.addAndGet(read.toLong())
                     if (now - lastUpdate >= 700) {
@@ -188,7 +191,7 @@ object SegmentedDownloadEngine {
         conn.disconnect()
         val latest = tasks[id]
         if (latest != null) {
-            val bytes = file.length().coerceAtMost(latest.total.takeIf { it > 0 } ?: Long.MAX_VALUE)
+            val bytes = transferred[id]?.get() ?: latest.downloaded
             tasks[id] = latest.copy(downloaded = bytes)
             publish()
         }
