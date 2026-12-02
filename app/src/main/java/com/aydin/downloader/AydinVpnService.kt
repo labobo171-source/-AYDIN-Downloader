@@ -7,6 +7,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -34,6 +39,22 @@ class AydinVpnService : VpnService() {
 
     private var tun: ParcelFileDescriptor? = null
     private var coreStartedHere = false
+    private val main = Handler(Looper.getMainLooper())
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val monitor = object : Runnable {
+        override fun run() {
+            if (!AydinVpnState.enabled.value) return
+            val healthy = runCatching { Mobile.running() && Mobile.isOn() && !Tun2Socks.ended() }.getOrDefault(false)
+            if (!healthy) {
+                val detail = runCatching { Mobile.lastError() }.getOrNull().orEmpty()
+                AydinVpnState.setError(detail.ifBlank { "اتصال هسته VPN متوقف شد" })
+                stopVpn()
+                return
+            }
+            main.postDelayed(this, 3000L)
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -95,11 +116,16 @@ class AydinVpnService : VpnService() {
         }
         AydinVpnState.setError(null)
         AydinVpnState.setEnabled(true)
+        watchNetwork()
+        main.removeCallbacks(monitor)
+        main.postDelayed(monitor, 3000L)
         updateNotification("تونل فعال است")
     }
 
     @Synchronized
     private fun stopVpn() {
+        main.removeCallbacks(monitor)
+        stopWatchingNetwork()
         runCatching { Tun2Socks.stop() }
         tun = null
         runCatching { Mobile.stopTun() }
@@ -157,13 +183,50 @@ class AydinVpnService : VpnService() {
     }
 
     private fun updateNotification(text: String) {
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, AydinVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("AYDIN VPN")
             .setContentText(text)
+            .setContentIntent(openApp)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "قطع اتصال", stop).build())
             .build()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun watchNetwork() {
+        if (networkCallback != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
+                setUnderlyingNetworks(arrayOf(network))
+                Mobile.networkChanged(true)
+            }
+
+            override fun onLost(network: Network) {
+                setUnderlyingNetworks(null)
+                Mobile.networkChanged(false)
+            }
+        }
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }.onFailure { Log.w(TAG, "Network callback registration failed", it) }
+    }
+
+    private fun stopWatchingNetwork() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
     }
 
     companion object {
