@@ -1,11 +1,9 @@
 package com.aydin.downloader
 
-import android.content.Intent
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -51,18 +49,6 @@ fun TabbedBrowserScreen(address: String, onAddress: (String) -> Unit, onDownload
         field = target
         onAddress(target)
     }
-    fun openInFirefox() {
-        val target = webView?.url ?: selected.url
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
-            setPackage("org.mozilla.firefox")
-        }
-        try {
-            context.startActivity(intent)
-        } catch (_: Exception) {
-            Toast.makeText(context, "Firefox نصب نیست یا قابل اجرا نیست؛ ابتدا Firefox را نصب کنید.", Toast.LENGTH_LONG).show()
-        }
-    }
-
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (webView?.canGoBack() == true) webView?.goBack() }) {
@@ -108,19 +94,6 @@ fun TabbedBrowserScreen(address: String, onAddress: (String) -> Unit, onDownload
             }
             IconButton(onClick = { addTab() }) { Icon(Icons.Default.Add, "تب جدید", tint = Color(0xFF00E5FF)) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { addTab("https://accounts.firefox.com/") }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Icon(Icons.Default.AccountCircle, null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("حساب Firefox", fontSize = 11.sp)
-            }
-            Button(onClick = { openInFirefox() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color(0xFF08111D))) {
-                Icon(Icons.Default.Security, null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Firefox + VPN", fontSize = 11.sp)
-            }
-        }
-        Text("VPN فقط در Firefox فعال می‌شود؛ مرورگر داخلی از VPN فایرفاکس استفاده نمی‌کند.", color = Color(0xFF9AA8B8), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
         key(selectedId) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                 WebView(ctx).apply {
