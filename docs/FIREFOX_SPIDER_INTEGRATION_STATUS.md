@@ -35,6 +35,19 @@ Relevant VPN-source commits:
 - Updated GitHub Actions to check out submodules, install the pinned Go/mobile toolchain and Android NDK, generate `core.aar`, and then assemble the debug APK.
 - These are build preparations only. The VPN service, consent flow, core startup/configuration, AYDIN-in-VPN routing policy, and UI controls are not yet integrated.
 
+## Native AYDIN VPN service added (not yet build-verified)
+
+- Added `AydinVpnService`, an Android `VpnService` that starts the pinned Go mobile core, opens the core's TUN listener, establishes IPv4/IPv6 routes, starts the native tun2socks bridge, and registers the socket-protection callback.
+- The AYDIN package is not excluded from the VPN: ordinary AYDIN browser/download traffic is intended to traverse the VPN, while core-owned sockets use Android `VpnService.protect(fd)`.
+- Added foreground notification with a stop action, VPN consent flow, basic tunnel health polling, and physical-network handoff notifications to the core.
+- Added a connect/disconnect control to AYDIN's home screen and registered the service and Android foreground-service permissions in the manifest.
+- Fixed the CI order so JDK is installed before `gomobile bind`.
+- These changes have only been committed to the feature branch. GitHub currently reports zero Actions runs for this branch, so Kotlin compilation, native linking, AAR generation and APK assembly are not verified.
+
+## Important remaining blocker
+
+The Firefox Spider account sign-in flow is not yet ported. Its original Android app uses a WebView/WebChannel login to `accounts.firefox.com`, then exchanges the Firefox session through the core's authenticated local API. AYDIN currently has the VPN service and connect control, but no account screen or token/session exchange. A tunnel can start without proving that the upstream proxy is authenticated; the account flow must be integrated and tested before calling this a working VPN release.
+
 ## AYDIN integration gates
 
 1. Pin the selected VPN source in AYDIN and build its Go mobile AAR with the exact gomobile/Go toolchain.
