@@ -299,7 +299,10 @@ private fun AydinApp() {
 private fun Header() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).background(Brush.linearGradient(listOf(Cyan, Purple)), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Bolt, null, tint = Bg, modifier = Modifier.size(28.dp))
+            Box(contentAlignment = Alignment.Center) {
+                Text("A", color = Bg, fontSize = 29.sp, fontWeight = FontWeight.Black)
+                Icon(Icons.Default.Download, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).size(15.dp))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
