@@ -1,9 +1,11 @@
 package com.aydin.downloader
 
+import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -176,6 +178,27 @@ private fun AydinApp() {
     var message by remember { mutableStateOf<String?>(null) }
     val pendingShare by PendingShare.url.collectAsState()
     val engineItems by SegmentedDownloadEngine.items.collectAsState()
+    val vpnEnabled by AydinVpnState.enabled.collectAsState()
+    val vpnError by AydinVpnState.error.collectAsState()
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            AydinVpnService.start(context)
+        } else {
+            message = "مجوز اتصال VPN صادر نشد"
+        }
+    }
+    val toggleVpn = {
+        if (vpnEnabled) {
+            AydinVpnService.stop(context)
+        } else {
+            val permissionIntent = VpnService.prepare(context)
+            if (permissionIntent == null) AydinVpnService.start(context)
+            else vpnPermissionLauncher.launch(permissionIntent)
+        }
+    }
+    LaunchedEffect(vpnError) {
+        if (!vpnError.isNullOrBlank()) message = "خطای VPN: $vpnError"
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -255,7 +278,9 @@ private fun AydinApp() {
                         },
                         items.count { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING } + engineItems.count { it.state == "running" || it.state == "queued" },
                         items.count { it.status == DownloadManager.STATUS_SUCCESSFUL } + engineItems.count { it.state == "completed" },
-                        { selected = 2 }
+                        { selected = 2 },
+                        vpnEnabled,
+                        toggleVpn
                     )
                     1 -> DownloadsScreen(
                         items, engineItems, { items = readDownloads(context) },
@@ -318,7 +343,8 @@ private fun Header() {
 @Composable
 private fun HomeScreen(
     url: String, onUrl: (String) -> Unit, onDownload: () -> Unit,
-    count: Int, completed: Int, onBrowser: () -> Unit
+    count: Int, completed: Int, onBrowser: () -> Unit,
+    vpnEnabled: Boolean, onVpnToggle: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -334,6 +360,37 @@ private fun HomeScreen(
                     Text("MAXIMUM EDITION  •  v1.0", color = Cyan, fontSize = 10.sp)
                 }
                 Icon(Icons.Default.Downloading, null, tint = Cyan.copy(alpha = .22f), modifier = Modifier.align(Alignment.CenterEnd).size(105.dp))
+            }
+        }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Firefox Spider VPN", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (vpnEnabled) "تونل VPN فعال است؛ مرورگر و دانلودها از آن عبور می‌کنند"
+                            else "محافظت از ترافیک مرورگر و دانلودهای AYDIN",
+                            color = Muted, fontSize = 11.sp
+                        )
+                    }
+                    Button(
+                        onClick = onVpnToggle,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (vpnEnabled) Color(0xFF9B3548) else Cyan,
+                            contentColor = if (vpnEnabled) Color.White else Bg
+                        ),
+                        shape = RoundedCornerShape(13.dp)
+                    ) {
+                        Text(if (vpnEnabled) "قطع VPN" else "اتصال VPN", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
         item {
