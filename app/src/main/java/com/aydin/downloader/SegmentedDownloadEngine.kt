@@ -45,6 +45,9 @@ object SegmentedDownloadEngine {
     private val contexts = ConcurrentHashMap<String, Context>()
     private val limits = ConcurrentHashMap<String, Long>()
     private val transferred = ConcurrentHashMap<String, AtomicLong>()
+    private val rateLocks = ConcurrentHashMap<String, Any>()
+    private val rateBytes = ConcurrentHashMap<String, AtomicLong>()
+    private val rateStarted = ConcurrentHashMap<String, Long>()
     private val mutableItems = MutableStateFlow<List<EngineDownload>>(emptyList())
     val items: StateFlow<List<EngineDownload>> = mutableItems
 
@@ -85,6 +88,21 @@ object SegmentedDownloadEngine {
     }
     fun setSpeedLimit(id: String, bytesPerSecond: Long) {
         if (bytesPerSecond <= 0) limits.remove(id) else limits[id] = bytesPerSecond
+        rateBytes[id] = AtomicLong(0)
+        rateStarted[id] = System.nanoTime()
+    }
+
+    private fun throttle(id: String, bytes: Int) {
+        val cap = limits[id] ?: return
+        val lock = rateLocks.computeIfAbsent(id) { Any() }
+        synchronized(lock) {
+            val total = rateBytes.computeIfAbsent(id) { AtomicLong(0) }.addAndGet(bytes.toLong())
+            val started = rateStarted.computeIfAbsent(id) { System.nanoTime() }
+            val elapsed = System.nanoTime() - started
+            val expected = total * 1_000_000_000L / cap
+            val waitMs = (expected - elapsed) / 1_000_000L
+            if (waitMs > 0) Thread.sleep(waitMs.coerceAtMost(1000L))
+        }
     }
 
     private fun awaitActive(id: String) {
@@ -168,11 +186,7 @@ object SegmentedDownloadEngine {
                     awaitActive(id)
                     val read = input.read(buffer)
                     if (read < 0) break
-                    val cap = limits[id] ?: 0L
-                    if (cap > 0) {
-                        val expectedMs = (read * 1000L / cap).coerceAtLeast(1)
-                        Thread.sleep(min(expectedMs, 250L))
-                    }
+                    throttle(id, read)
                     output.write(buffer, 0, read)
                     position += read
                     val current = tasks[id] ?: continue
