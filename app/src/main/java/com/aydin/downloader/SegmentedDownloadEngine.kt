@@ -107,14 +107,18 @@ object SegmentedDownloadEngine {
             val probe = connection(initial.url)
             probe.requestMethod = "HEAD"
             val length = probe.contentLengthLong
-            val ranges = probe.getHeaderField("Accept-Ranges")?.equals("bytes", true) == true
+            val advertisedRanges = probe.getHeaderField("Accept-Ranges")?.equals("bytes", true) == true
             val finalUrl = probe.url.toString()
             probe.disconnect()
             val context = contexts[id] ?: return
             val temp = context.cacheDir.resolve("aydin-$id.part")
             if (length > 0) RandomAccessFile(temp, "rw").use { it.setLength(length) }
+            val rangeProbe = connection(finalUrl).apply { setRequestProperty("Range", "bytes=0-0") }
+            val supportsRanges = advertisedRanges && rangeProbe.responseCode == HttpURLConnection.HTTP_PARTIAL
+            rangeProbe.inputStream.close()
+            rangeProbe.disconnect()
             tasks[id] = initial.copy(url = finalUrl, total = length, state = "running"); publish()
-            if (ranges && length > SEGMENTS * 256L * 1024L) {
+            if (supportsRanges && length > SEGMENTS * 256L * 1024L) {
                 val jobs = (0 until SEGMENTS).map { part ->
                     workers.submit {
                         val start = length * part / SEGMENTS
