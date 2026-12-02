@@ -24,7 +24,6 @@ class FirefoxSignInActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var status: TextView
     private var api: SpiderCoreApi? = null
-    private var proxyOpened = false
     private var proxyApplied = false
     private var sessionStarted = false
     private var finishedSignIn = false
@@ -124,7 +123,6 @@ class FirefoxSignInActivity : Activity() {
                 val core = SpiderCoreApi.connect(this)
                 api = core
                 val proxyAddress = runCatching { core.openBrowserProxy() }.getOrNull()
-                proxyOpened = !proxyAddress.isNullOrBlank()
                 main.post {
                     status.text = "صفحهٔ رسمی Mozilla در حال بارگذاری است…"
                     if (proxyAddress != null && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
@@ -230,7 +228,6 @@ class FirefoxSignInActivity : Activity() {
             }
         }, "fxa-signin-cleanup").start()
         proxyApplied = false
-        proxyOpened = false
     }
 
     override fun onDestroy() {
@@ -244,6 +241,4 @@ class FirefoxSignInActivity : Activity() {
         webView.destroy()
         super.onDestroy()
     }
-
-    private fun hookNoop() = Unit
 }
