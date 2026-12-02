@@ -27,6 +27,14 @@ Relevant VPN-source commits:
 - `5692643dd1563a1df380cb9923ed456cfce67535` — tests for both association sockets.
 - `8a82636f0a33edf13d2f5361b518910ac5aaccfb` — register socket protection before establishing the VPN interface, closing a startup race.
 
+## AYDIN host preparation completed on the feature branch
+
+- Added `third_party/firefox-spider-vpn` as a Git submodule pinned to the audited source commit above.
+- Added the native `Tun2Socks.kt` JNI wrapper under AYDIN's own package, `com.aydin.downloader`.
+- Configured AYDIN's Android Gradle build to compile the upstream `hev-socks5-tunnel` native library with the AYDIN JNI package/class names and include the generated Go `core.aar`.
+- Updated GitHub Actions to check out submodules, install the pinned Go/mobile toolchain and Android NDK, generate `core.aar`, and then assemble the debug APK.
+- These are build preparations only. The VPN service, consent flow, core startup/configuration, AYDIN-in-VPN routing policy, and UI controls are not yet integrated.
+
 ## AYDIN integration gates
 
 1. Pin the selected VPN source in AYDIN and build its Go mobile AAR with the exact gomobile/Go toolchain.
