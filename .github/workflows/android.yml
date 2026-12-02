@@ -2,7 +2,7 @@ name: Build AYDIN Downloader APK
 
 on:
   push:
-    branches: [ "main", "feature/arman-vpn-integration" ]
+    branches: [ "main", "feature/arman-vpn-integration", "feature/firefox-spider-vpn-integration" ]
   workflow_dispatch:
 
 permissions:
