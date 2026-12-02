@@ -7,27 +7,12 @@ plugins {
 android {
     namespace = "com.aydin.downloader"
     compileSdk = 35
-    ndkVersion = "30.0.16248370"
-
-    externalNativeBuild {
-        ndkBuild {
-            path = file("../third_party/firefox-spider-vpn/app/android/hev-socks5-tunnel/Android.mk")
-        }
-    }
-
     defaultConfig {
         applicationId = "com.aydin.downloader"
         minSdk = 26
         targetSdk = 35
         versionCode = 3
         versionName = "3.0.0"
-        externalNativeBuild {
-            ndkBuild {
-                targets += "hev-socks5-tunnel"
-                arguments += listOf("REV_ID=2.19.3", "APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true")
-                cFlags += listOf("-O3", "-DPKGNAME=com/aydin/downloader", "-DCLSNAME=Tun2Socks")
-            }
-        }
     }
 
     buildFeatures { compose = true }
@@ -48,7 +33,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.webkit:webkit:1.12.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
-    implementation(files("libs/core.aar"))
 }

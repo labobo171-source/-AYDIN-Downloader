@@ -1,11 +1,9 @@
 package com.aydin.downloader
 
-import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -181,34 +179,6 @@ private fun AydinApp() {
     var message by remember { mutableStateOf<String?>(null) }
     val pendingShare by PendingShare.url.collectAsState()
     val engineItems by SegmentedDownloadEngine.items.collectAsState()
-    val firefoxSignInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) message = "حساب Firefox با موفقیت اضافه شد"
-    }
-    val openFirefoxSignIn = {
-        firefoxSignInLauncher.launch(Intent(context, FirefoxSignInActivity::class.java))
-    }
-    val vpnEnabled by AydinVpnState.enabled.collectAsState()
-    val vpnError by AydinVpnState.error.collectAsState()
-    val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            AydinVpnService.start(context)
-        } else {
-            message = "مجوز اتصال VPN صادر نشد"
-        }
-    }
-    val toggleVpn = {
-        if (vpnEnabled) {
-            AydinVpnService.stop(context)
-        } else {
-            val permissionIntent = VpnService.prepare(context)
-            if (permissionIntent == null) AydinVpnService.start(context)
-            else vpnPermissionLauncher.launch(permissionIntent)
-        }
-    }
-    LaunchedEffect(vpnError) {
-        if (!vpnError.isNullOrBlank()) message = "خطای VPN: $vpnError"
-    }
-
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -288,9 +258,6 @@ private fun AydinApp() {
                         items.count { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING } + engineItems.count { it.state == "running" || it.state == "queued" },
                         items.count { it.status == DownloadManager.STATUS_SUCCESSFUL } + engineItems.count { it.state == "completed" },
                         { selected = 2 },
-                        vpnEnabled,
-                        toggleVpn,
-                        openFirefoxSignIn
                     )
                     1 -> DownloadsScreen(
                         items, engineItems, { items = readDownloads(context) },
@@ -354,8 +321,6 @@ private fun Header() {
 private fun HomeScreen(
     url: String, onUrl: (String) -> Unit, onDownload: () -> Unit,
     count: Int, completed: Int, onBrowser: () -> Unit,
-    vpnEnabled: Boolean, onVpnToggle: () -> Unit,
-    onFirefoxSignIn: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -371,57 +336,6 @@ private fun HomeScreen(
                     Text("MAXIMUM EDITION  •  v1.0", color = Cyan, fontSize = 10.sp)
                 }
                 Icon(Icons.Default.Downloading, null, tint = Cyan.copy(alpha = .22f), modifier = Modifier.align(Alignment.CenterEnd).size(105.dp))
-            }
-        }
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Panel),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("حساب Firefox", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("ورود مستقیم به حساب Mozilla درون AYDIN", color = Muted, fontSize = 11.sp)
-                    }
-                    OutlinedButton(onClick = onFirefoxSignIn, shape = RoundedCornerShape(13.dp)) {
-                        Text("ورود / افزودن حساب", color = Cyan)
-                    }
-                }
-            }
-        }
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Panel),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Firefox Spider VPN", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (vpnEnabled) "تونل VPN فعال است؛ مرورگر و دانلودها از آن عبور می‌کنند"
-                            else "محافظت از ترافیک مرورگر و دانلودهای AYDIN",
-                            color = Muted, fontSize = 11.sp
-                        )
-                    }
-                    Button(
-                        onClick = onVpnToggle,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (vpnEnabled) Color(0xFF9B3548) else Cyan,
-                            contentColor = if (vpnEnabled) Color.White else Bg
-                        ),
-                        shape = RoundedCornerShape(13.dp)
-                    ) {
-                        Text(if (vpnEnabled) "قطع VPN" else "اتصال VPN", fontWeight = FontWeight.Bold)
-                    }
-                }
             }
         }
         item {
@@ -798,52 +712,17 @@ private fun FilesScreen(
 
 @Composable
 private fun SettingsScreen() {
-    val context = LocalContext.current
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("تنظیمات", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Security, null, tint = Cyan, modifier = Modifier.size(30.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("اتصال به Arman VPN", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("اجرای برنامه VPN جداگانه برای محافظت از مرورگر و دانلودها", color = Muted, fontSize = 11.sp)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        val launch = context.packageManager.getLaunchIntentForPackage("com.arman.firefoxvpn")
-                        if (launch != null) {
-                            runCatching { context.startActivity(launch) }
-                        } else {
-                            val download = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/armanlife/arman-vpn-client/releases/latest"))
-                            runCatching { context.startActivity(download) }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg),
-                    shape = RoundedCornerShape(13.dp)
-                ) {
-                    Icon(Icons.Default.Shield, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("باز کردن Arman VPN / دریافت برنامه", fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    "اگر Arman VPN نصب باشد باز می‌شود؛ در غیر این صورت صفحه دریافت نسخه اندروید باز خواهد شد. پس از اتصال VPN، ترافیک AYDIN نیز از آن عبور می‌کند، مگر اینکه در Split Tunneling مستثنا شده باشد.",
-                    color = Muted, fontSize = 11.sp
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        FeatureRow(Icons.Default.Security, "حریم خصوصی", "دانلودها مستقیماً روی دستگاه ذخیره می‌شوند")
+        FeatureRow(Icons.Default.Security, "حریم خصوصی", "اتصال اینترنت از مسیر شبکه و VPN فعال گوشی استفاده می‌کند")
         FeatureRow(Icons.Default.Folder, "مسیر ذخیره", "حافظه داخلی / Download / AYDIN")
         FeatureRow(Icons.Default.Speed, "موتور دانلود چندبخشی", "تا ۴ بخش هم‌زمان، در صورت پشتیبانی سرور")
         FeatureRow(Icons.Default.PauseCircle, "کنترل دانلود", "توقف، ادامه، لغو و محدودیت سرعت")
         FeatureRow(Icons.Default.Info, "درباره برنامه", "AYDIN Downloader • نسخه 2.0")
         Spacer(Modifier.height(16.dp))
+        Text("برای عبور ترافیک AYDIN از VPN خارجی، آن VPN باید در تنظیمات اندروید فعال باشد و AYDIN را از فهرست برنامه‌های مستثناشده خارج نکرده باشد.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
         Text("دانلودهای چندبخشی فقط برای سرورهای دارای پشتیبانی Range فعال می‌شوند؛ سایر لینک‌ها با روش تک‌اتصالی دریافت می‌شوند.", color = Muted, fontSize = 12.sp)
     }
 }

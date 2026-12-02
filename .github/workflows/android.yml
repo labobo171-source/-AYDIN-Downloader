@@ -2,7 +2,7 @@ name: Build AYDIN Downloader APK
 
 on:
   push:
-    branches: [ "main", "feature/arman-vpn-integration", "feature/firefox-spider-vpn-integration" ]
+    branches: [ "main", "feature/firefox-spider-vpn-integration" ]
   workflow_dispatch:
 
 permissions:
@@ -14,42 +14,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: Set up Go for Firefox Spider core
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: third_party/firefox-spider-vpn/core/go.mod
-          cache-dependency-path: third_party/firefox-spider-vpn/core/go.sum
-      - name: Set up Android SDK and NDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools"
-      - name: Install pinned Android NDK and gomobile
-        shell: bash
-        run: |
-          ndk="30.0.16248370"
-          set +o pipefail
-          yes | sdkmanager "ndk;${ndk}" > /dev/null
-          sdkmanager_status=${PIPESTATUS[1]}
-          set -o pipefail
-          if [ "${sdkmanager_status}" -ne 0 ]; then
-            echo "sdkmanager failed with exit code ${sdkmanager_status}" >&2
-            exit "${sdkmanager_status}"
-          fi
-          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ndk}" >> "${GITHUB_ENV}"
-          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
-          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20260908204917-8b95e45f8d3e
-      - name: Build Firefox Spider Go mobile AAR
-        working-directory: third_party/firefox-spider-vpn/core
-        run: |
-          mkdir -p ../../../app/libs
-          gomobile bind -target=android -androidapi 24 -trimpath -o ../../../app/libs/core.aar ./mobile
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
