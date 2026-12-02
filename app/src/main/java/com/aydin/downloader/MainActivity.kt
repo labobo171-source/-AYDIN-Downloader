@@ -178,6 +178,12 @@ private fun AydinApp() {
     var message by remember { mutableStateOf<String?>(null) }
     val pendingShare by PendingShare.url.collectAsState()
     val engineItems by SegmentedDownloadEngine.items.collectAsState()
+    val firefoxSignInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) message = "حساب Firefox با موفقیت اضافه شد"
+    }
+    val openFirefoxSignIn = {
+        firefoxSignInLauncher.launch(Intent(context, FirefoxSignInActivity::class.java))
+    }
     val vpnEnabled by AydinVpnState.enabled.collectAsState()
     val vpnError by AydinVpnState.error.collectAsState()
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -280,7 +286,8 @@ private fun AydinApp() {
                         items.count { it.status == DownloadManager.STATUS_SUCCESSFUL } + engineItems.count { it.state == "completed" },
                         { selected = 2 },
                         vpnEnabled,
-                        toggleVpn
+                        toggleVpn,
+                        openFirefoxSignIn
                     )
                     1 -> DownloadsScreen(
                         items, engineItems, { items = readDownloads(context) },
@@ -344,7 +351,8 @@ private fun Header() {
 private fun HomeScreen(
     url: String, onUrl: (String) -> Unit, onDownload: () -> Unit,
     count: Int, completed: Int, onBrowser: () -> Unit,
-    vpnEnabled: Boolean, onVpnToggle: () -> Unit
+    vpnEnabled: Boolean, onVpnToggle: () -> Unit,
+    onFirefoxSignIn: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -360,6 +368,26 @@ private fun HomeScreen(
                     Text("MAXIMUM EDITION  •  v1.0", color = Cyan, fontSize = 10.sp)
                 }
                 Icon(Icons.Default.Downloading, null, tint = Cyan.copy(alpha = .22f), modifier = Modifier.align(Alignment.CenterEnd).size(105.dp))
+            }
+        }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("حساب Firefox", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("ورود مستقیم به حساب Mozilla درون AYDIN", color = Muted, fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = onFirefoxSignIn, shape = RoundedCornerShape(13.dp)) {
+                        Text("ورود / افزودن حساب", color = Cyan)
+                    }
+                }
             }
         }
         item {
