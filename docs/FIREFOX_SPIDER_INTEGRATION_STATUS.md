@@ -7,7 +7,7 @@ Status: staged integration; not yet a working VPN inside AYDIN and no APK is cla
 - AYDIN host: `labobo171-source/-AYDIN-Downloader`
 - VPN source: `labobo171-source/firefox-spider-vpn`
 - VPN source branch: `feature/aydin-socket-protection`
-- Audited source commit: `5692643dd1563a1df380cb9923ed456cfce67535`
+- Audited source commit: `f39479d493ca76646a766654239f65f2a987d957`
 - The selected project is a standalone Flutter/Go VPN client. It is not a Firefox browser extension. Its Firefox Account sign-in and VPN engine are the parts being evaluated for native AYDIN integration.
 - The VPN source is GPL-3.0; preserve the license and third-party notices and provide corresponding source for distributed derivatives.
 
@@ -25,6 +25,7 @@ Relevant VPN-source commits:
 - `0eed59c4cc89a48bb7fa0ad5394d494efa4b3bee` — corrected validation workflow.
 - `cac8a3d65b5d2f0686e800442b07758d3b9e3172` — protected SOCKS5 TCP/UDP association sockets.
 - `5692643dd1563a1df380cb9923ed456cfce67535` — tests for both association sockets.
+- `8a82636f0a33edf13d2f5361b518910ac5aaccfb` — register socket protection before establishing the VPN interface, closing a startup race.
 
 ## AYDIN integration gates
 
