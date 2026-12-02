@@ -515,7 +515,7 @@ private fun browserTarget(raw: String): String {
         "https://$value"
     }
     val uri = runCatching { Uri.parse(target) }.getOrNull()
-    return if (uri?.scheme in listOf("http", "https") && !uri.host.isNullOrBlank()) {
+    return if (uri != null && uri.scheme in listOf("http", "https") && !uri.host.isNullOrBlank()) {
         target
     } else {
         "https://www.google.com/search?q=" + Uri.encode(value)
