@@ -521,9 +521,11 @@ private fun SettingsScreen() {
         Spacer(Modifier.height(16.dp))
         FeatureRow(Icons.Default.Security, "حریم خصوصی", "دانلودها مستقیماً روی دستگاه ذخیره می‌شوند")
         FeatureRow(Icons.Default.Folder, "مسیر ذخیره", "حافظه داخلی / Download / AYDIN")
-        FeatureRow(Icons.Default.Info, "درباره برنامه", "AYDIN Downloader • نسخه 1.0.0")
+        FeatureRow(Icons.Default.Speed, "موتور دانلود چندبخشی", "تا ۴ بخش هم‌زمان، در صورت پشتیبانی سرور")
+        FeatureRow(Icons.Default.PauseCircle, "کنترل دانلود", "توقف، ادامه، لغو و محدودیت سرعت")
+        FeatureRow(Icons.Default.Info, "درباره برنامه", "AYDIN Downloader • نسخه 2.0")
         Spacer(Modifier.height(16.dp))
-        Text("این نسخه از موتور دانلود بومی اندروید استفاده می‌کند. ادامه انتقال پس از قطعی شبکه به پشتیبانی سرور بستگی دارد.", color = Muted, fontSize = 12.sp)
+        Text("دانلودهای چندبخشی فقط برای سرورهای دارای پشتیبانی Range فعال می‌شوند؛ سایر لینک‌ها با روش تک‌اتصالی دریافت می‌شوند.", color = Muted, fontSize = 12.sp)
     }
 }
 
