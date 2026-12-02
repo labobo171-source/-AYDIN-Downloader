@@ -204,24 +204,49 @@ class AydinVpnService : VpnService() {
 
     private fun watchNetwork() {
         if (networkCallback != null) return
+        val connectivity = getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
+            private var current: Network? = null
+
             override fun onAvailable(network: Network) {
-                val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
+                val caps = connectivity.getNetworkCapabilities(network)
                 if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
+                val changed = current != network
+                current = network
                 setUnderlyingNetworks(arrayOf(network))
-                Mobile.networkChanged(true)
+                if (changed) Mobile.networkChanged(true)
             }
 
             override fun onLost(network: Network) {
+                if (network != current) return
+                current = null
                 setUnderlyingNetworks(null)
                 Mobile.networkChanged(false)
             }
         }
         runCatching {
-            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val request = android.net.NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build()
+                connectivity.registerBestMatchingNetworkCallback(request, callback, main)
+            } else {
+                connectivity.registerDefaultNetworkCallback(callback)
+            }
             networkCallback = callback
+            if (!hasUnderlyingNetwork(connectivity)) Mobile.networkChanged(false)
         }.onFailure { Log.w(TAG, "Network callback registration failed", it) }
     }
+
+    @Suppress("DEPRECATION")
+    private fun hasUnderlyingNetwork(connectivity: ConnectivityManager): Boolean =
+        connectivity.allNetworks.any { network ->
+            val caps = connectivity.getNetworkCapabilities(network)
+            caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
 
     private fun stopWatchingNetwork() {
         val callback = networkCallback ?: return
