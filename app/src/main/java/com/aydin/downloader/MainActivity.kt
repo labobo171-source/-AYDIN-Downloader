@@ -239,7 +239,14 @@ private fun AydinApp() {
                         { id -> SegmentedDownloadEngine.pause(id) },
                         { id -> SegmentedDownloadEngine.resume(id) },
                         { id -> SegmentedDownloadEngine.cancel(id) },
-                        { id, limit -> SegmentedDownloadEngine.setSpeedLimit(id, limit) }
+                        { id, limit -> SegmentedDownloadEngine.setSpeedLimit(id, limit) },
+                        { rawUri ->
+                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(Uri.parse(rawUri), "*/*")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { context.startActivity(viewIntent) }
+                        }
                     )
                     2 -> BrowserScreen(
                         browserAddress, { browserAddress = it },
@@ -376,7 +383,8 @@ private fun DownloadsScreen(
     onRetry: (DownloadItem) -> Unit, onRemove: (DownloadItem) -> Unit,
     onOpen: (DownloadItem) -> Unit,
     onPause: (String) -> Unit, onResume: (String) -> Unit,
-    onCancel: (String) -> Unit, onSpeed: (String, Long) -> Unit
+    onCancel: (String) -> Unit, onSpeed: (String, Long) -> Unit,
+    onOpenEngine: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -404,6 +412,9 @@ private fun DownloadsScreen(
                                     "cancelled" -> "لغو شد"
                                     else -> task.state
                                 }, color = Muted, fontSize = 11.sp)
+                            }
+                            if (task.state == "completed" && task.outputUri != null) {
+                                IconButton(onClick = { onOpenEngine(task.outputUri) }) { Icon(Icons.Default.OpenInNew, "باز کردن فایل", tint = Cyan) }
                             }
                             if (task.state == "running" || task.state == "checking") {
                                 IconButton(onClick = { onPause(task.id) }) { Icon(Icons.Default.Pause, "توقف", tint = Cyan) }
