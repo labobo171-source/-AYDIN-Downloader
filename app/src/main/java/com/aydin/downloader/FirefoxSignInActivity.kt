@@ -120,7 +120,8 @@ class FirefoxSignInActivity : Activity() {
             setOf("https://accounts.firefox.com")
         ) { _, message, _, isMainFrame, _ ->
             if (!isMainFrame) return@addWebMessageListener
-            handleWebChannel(message.data)
+            val payload = message.data ?: return@addWebMessageListener
+            handleWebChannel(payload)
         }
 
         Thread({
