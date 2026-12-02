@@ -234,6 +234,11 @@ class FirefoxSignInActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (signInId.isNotBlank() && !finishedSignIn) {
+            val current = api
+            val id = signInId
+            Thread({ runCatching { current?.cancelSignIn(id) } }, "fxa-signin-cancel").start()
+        }
         closeSignInProxy()
         webView.stopLoading()
         webView.destroy()
