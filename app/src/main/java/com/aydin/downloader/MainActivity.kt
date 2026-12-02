@@ -17,6 +17,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -586,40 +589,167 @@ private fun DownloadsScreen(
     }
 }
 
+private fun browserTarget(raw: String): String {
+    val value = raw.trim()
+    if (value.isBlank()) return "https://www.google.com"
+    if (value.any { it.isWhitespace() }) {
+        return "https://www.google.com/search?q=" + Uri.encode(value)
+    }
+    val target = if (value.startsWith("http://", true) || value.startsWith("https://", true)) {
+        value
+    } else {
+        "https://$value"
+    }
+    val uri = runCatching { Uri.parse(target) }.getOrNull()
+    return if (uri?.scheme in listOf("http", "https") && !uri.host.isNullOrBlank()) {
+        target
+    } else {
+        "https://www.google.com/search?q=" + Uri.encode(value)
+    }
+}
+
 @Composable
 private fun BrowserScreen(address: String, onAddress: (String) -> Unit, onDownload: (String) -> Unit) {
     var field by remember { mutableStateOf(address) }
     var webView by remember { mutableStateOf<WebView?>(null) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = field, onValueChange = { field = it }, modifier = Modifier.weight(1f), singleLine = true,
-                placeholder = { Text("آدرس وب‌سایت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF2A3A50), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
-            )
-            IconButton(onClick = {
-                val target = if (field.startsWith("http://") || field.startsWith("https://")) field else "https://" + field
-                field = target
-                onAddress(target)
-                webView?.loadUrl(target)
-            }) { Icon(Icons.Default.ArrowForward, null, tint = Cyan) }
+    var progress by remember { mutableIntStateOf(0) }
+    var pageError by remember { mutableStateOf<String?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
+
+    val loadAddress: (String) -> Unit = { raw ->
+        val target = browserTarget(raw)
+        field = target
+        pageError = null
+        onAddress(target)
+        webView?.loadUrl(target)
+    }
+
+    BackHandler(enabled = canGoBack) {
+        webView?.goBack()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.stopLoading()
+            webView?.destroy()
+            webView = null
         }
-        AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-            WebView(ctx).apply {
-                webView = this
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                webChromeClient = WebChromeClient()
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        if (!url.isNullOrBlank()) { field = url; onAddress(url) }
-                    }
-                }
-                setDownloadListener { downloadUrl, _, _, _, _ -> onDownload(downloadUrl) }
-                loadUrl(address)
+    }
+
+    Column(Modifier.fillMaxSize().background(Bg)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Panel)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                "مرورگر آیدین",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+            Spacer(Modifier.height(9.dp))
+            OutlinedTextField(
+                value = field,
+                onValueChange = { field = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("آدرس سایت یا عبارت جست‌وجو") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Go
+                ),
+                keyboardActions = KeyboardActions(
+                    onGo = { loadAddress(field) },
+                    onDone = { loadAddress(field) }
+                ),
+                shape = RoundedCornerShape(15.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Cyan,
+                    unfocusedBorderColor = Color(0xFF2A3A50),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = Cyan
+                )
+            )
+            if (progress in 1..99) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    color = Cyan,
+                    trackColor = Color(0xFF26364A)
+                )
             }
-        })
+            if (!pageError.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(pageError ?: "", color = Color(0xFFFF9A9A), fontSize = 11.sp)
+            }
+        }
+
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    webView = this
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.setSupportMultipleWindows(false)
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        settings.safeBrowsingEnabled = true
+                    }
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            progress = newProgress
+                        }
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                            progress = 0
+                            pageError = null
+                            if (!url.isNullOrBlank()) {
+                                field = url
+                                onAddress(url)
+                            }
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            progress = 100
+                            canGoBack = view?.canGoBack() == true
+                            if (!url.isNullOrBlank()) {
+                                field = url
+                                onAddress(url)
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: android.webkit.WebResourceRequest?,
+                            error: android.webkit.WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                pageError = "بارگذاری صفحه ناموفق بود. اتصال اینترنت، VPN یا نشانی سایت را بررسی کنید."
+                                progress = 100
+                            }
+                        }
+                    }
+                    setDownloadListener { downloadUrl, _, _, _, _ -> onDownload(downloadUrl) }
+                    loadUrl(browserTarget(address))
+                }
+            },
+            update = { view ->
+                if (webView !== view) webView = view
+            }
+        )
     }
 }
 
