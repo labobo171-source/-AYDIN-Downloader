@@ -1,0 +1,472 @@
+package com.aydin.downloader
+
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+private val Bg = Color(0xFF080D18)
+private val Panel = Color(0xFF111B2B)
+private val Cyan = Color(0xFF21D9F3)
+private val Purple = Color(0xFF9B6BFF)
+private val Muted = Color(0xFF91A4BA)
+
+data class DownloadItem(
+    val id: Long, val title: String, val status: Int,
+    val downloaded: Long, val total: Long, val localUri: String?
+) {
+    val progress: Float get() = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val statusText: String get() = when (status) {
+        DownloadManager.STATUS_PENDING -> "در صف دانلود"
+        DownloadManager.STATUS_RUNNING -> "در حال دانلود"
+        DownloadManager.STATUS_PAUSED -> "در انتظار شبکه"
+        DownloadManager.STATUS_SUCCESSFUL -> "تکمیل شد"
+        DownloadManager.STATUS_FAILED -> "ناموفق"
+        else -> "در انتظار"
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleShared(intent)
+        setContent { AydinApp() }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShared(intent)
+    }
+    private fun handleShared(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
+            val sharedUrl = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(text)?.value
+            if (sharedUrl != null) enqueueDownload(this, sharedUrl)
+        }
+    }
+}
+
+private fun enqueueDownload(context: Context, raw: String): Long? {
+    val uri = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return null
+    if (uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()) return null
+    return runCatching {
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val guessed = URLUtil.guessFileName(uri.toString(), null, null).ifBlank {
+            "aydin_download_" + System.currentTimeMillis()
+        }
+        val safeName = guessed.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120)
+        val request = DownloadManager.Request(uri)
+            .setTitle(safeName)
+            .setDescription("AYDIN Downloader")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "AYDIN/" + safeName)
+        val cookies = CookieManager.getInstance().getCookie(uri.toString())
+        if (!cookies.isNullOrBlank()) request.addRequestHeader("Cookie", cookies)
+        request.addRequestHeader("User-Agent", System.getProperty("http.agent") ?: "Android")
+        manager.enqueue(request)
+    }.getOrNull()
+}
+
+private fun readDownloads(context: Context): List<DownloadItem> {
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val filter = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or
+        DownloadManager.STATUS_PAUSED or DownloadManager.STATUS_SUCCESSFUL or DownloadManager.STATUS_FAILED
+    val cursor = manager.query(DownloadManager.Query().setFilterByStatus(filter)) ?: return emptyList()
+    val result = mutableListOf<DownloadItem>()
+    cursor.use {
+        val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
+        val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+        val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+        val bytesCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+        val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+        val localCol = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+        while (it.moveToNext()) {
+            result.add(DownloadItem(
+                it.getLong(idCol), it.getString(titleCol) ?: "فایل بدون نام",
+                it.getInt(statusCol), it.getLong(bytesCol), it.getLong(totalCol),
+                if (localCol >= 0) it.getString(localCol) else null
+            ))
+        }
+    }
+    return result.sortedByDescending { it.id }
+}
+
+@Composable
+private fun AydinApp() {
+    val context = LocalContext.current
+    var selected by remember { mutableIntStateOf(0) }
+    var url by remember { mutableStateOf("") }
+    var browserAddress by remember { mutableStateOf("https://www.google.com") }
+    var items by remember { mutableStateOf(readDownloads(context)) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33) permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+    LaunchedEffect(selected) {
+        while (true) {
+            items = readDownloads(context)
+            delay(1200)
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, secondary = Purple, background = Bg, surface = Panel)) {
+        Scaffold(
+            containerColor = Bg,
+            bottomBar = {
+                NavigationBar(containerColor = Color(0xFF0D1524)) {
+                    val labels = listOf("خانه", "دانلودها", "مرورگر", "فایل‌ها", "تنظیمات")
+                    val icons = listOf(Icons.Default.Home, Icons.Default.Download, Icons.Default.Language, Icons.Default.Folder, Icons.Default.Settings)
+                    labels.forEachIndexed { index, label ->
+                        NavigationBarItem(
+                            selected = selected == index, onClick = { selected = index },
+                            icon = { Icon(icons[index], contentDescription = label) },
+                            label = { Text(label, fontSize = 10.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Cyan, selectedTextColor = Cyan,
+                                indicatorColor = Color(0xFF173344),
+                                unselectedIconColor = Muted, unselectedTextColor = Muted
+                            )
+                        )
+                    }
+                }
+            },
+            snackbarHost = {
+                message?.let { msg ->
+                    Snackbar(modifier = Modifier.padding(12.dp), action = {
+                        TextButton(onClick = { message = null }) { Text("باشه") }
+                    }) { Text(msg) }
+                }
+            }
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Header()
+                when (selected) {
+                    0 -> HomeScreen(
+                        url, { url = it },
+                        {
+                            val id = enqueueDownload(context, url)
+                            message = if (id != null) "دانلود به صف اضافه شد" else "لینک معتبر HTTP یا HTTPS وارد کنید"
+                            if (id != null) { url = ""; selected = 1 }
+                        },
+                        items.count { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING },
+                        items.count { it.status == DownloadManager.STATUS_SUCCESSFUL },
+                        { selected = 2 }
+                    )
+                    1 -> DownloadsScreen(
+                        items, { items = readDownloads(context) },
+                        { item -> enqueueDownload(context, item.toString()); items = readDownloads(context) },
+                        { item ->
+                            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(item.id)
+                            items = readDownloads(context)
+                        },
+                        { item -> openDownloaded(context, item) }
+                    )
+                    2 -> BrowserScreen(
+                        browserAddress, { browserAddress = it },
+                        { link ->
+                            val id = enqueueDownload(context, link)
+                            message = if (id != null) "لینک به دانلودها اضافه شد" else "این لینک مستقیم و قابل دانلود نیست"
+                            if (id != null) selected = 1
+                        }
+                    )
+                    3 -> FilesScreen(items.filter { it.status == DownloadManager.STATUS_SUCCESSFUL }) { openDownloaded(context, it) }
+                    else -> SettingsScreen()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).background(Brush.linearGradient(listOf(Cyan, Purple)), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Bolt, null, tint = Bg, modifier = Modifier.size(28.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("AYDIN", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+            Text("DOWNLOAD MANAGER", color = Cyan, fontSize = 9.sp, letterSpacing = 2.sp)
+        }
+        Icon(Icons.Default.Wifi, null, tint = Cyan)
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    url: String, onUrl: (String) -> Unit, onDownload: () -> Unit,
+    count: Int, completed: Int, onBrowser: () -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Box(
+                Modifier.fillMaxWidth().height(172.dp)
+                    .background(Brush.linearGradient(listOf(Color(0xFF12364B), Color(0xFF21183F), Bg)), RoundedCornerShape(26.dp))
+                    .padding(20.dp)
+            ) {
+                Column(Modifier.align(Alignment.CenterStart)) {
+                    Text("سرعت، کنترل، آزادی", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("مدیریت هوشمند دانلودهای شما", color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Text("MAXIMUM EDITION  •  v1.0", color = Cyan, fontSize = 10.sp)
+                }
+                Icon(Icons.Default.Downloading, null, tint = Cyan.copy(alpha = .22f), modifier = Modifier.align(Alignment.CenterEnd).size(105.dp))
+            }
+        }
+        item {
+            Text("دانلود سریع", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = url, onValueChange = onUrl, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("لینک مستقیم فایل را وارد کنید", color = Muted) },
+                leadingIcon = { Icon(Icons.Default.Link, null, tint = Cyan) },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF2A3A50),
+                    focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Cyan
+                )
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg)) {
+                Icon(Icons.Default.Download, null)
+                Spacer(Modifier.width(8.dp))
+                Text("شروع دانلود", fontWeight = FontWeight.Bold)
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("در حال دانلود", count.toString(), Icons.Default.Downloading, Modifier.weight(1f))
+                StatCard("تکمیل‌شده", completed.toString(), Icons.Default.CheckCircle, Modifier.weight(1f))
+            }
+        }
+        item {
+            Card(onClick = onBrowser, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Language, null, tint = Cyan, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("مرورگر داخلی", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("باز کردن صفحه و دریافت لینک‌های مستقیم", color = Muted, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = Cyan)
+                }
+            }
+        }
+        item {
+            Text("قابلیت‌های اصلی", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Spacer(Modifier.height(8.dp))
+            FeatureRow(Icons.Default.Sync, "دانلود پس‌زمینه", "انتقال فایل هنگام خروج از برنامه")
+            FeatureRow(Icons.Default.NotificationsActive, "اعلان تکمیل دانلود", "اطلاع‌رسانی از نوار اعلان")
+            FeatureRow(Icons.Default.FolderOpen, "ذخیره‌سازی مرتب", "پوشه Downloads/AYDIN")
+        }
+    }
+}
+
+@Composable
+private fun StatCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Icon(icon, null, tint = Cyan)
+            Spacer(Modifier.height(8.dp))
+            Text(value, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun FeatureRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).background(Color(0xFF142B3A), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Cyan)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun DownloadsScreen(
+    items: List<DownloadItem>, onRefresh: () -> Unit,
+    onRetry: (DownloadItem) -> Unit, onRemove: (DownloadItem) -> Unit,
+    onOpen: (DownloadItem) -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("مدیریت دانلودها", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, null, tint = Cyan) }
+        }
+        if (items.isEmpty()) EmptyState("هنوز دانلودی ثبت نشده است", "یک لینک مستقیم وارد کنید یا از مرورگر استفاده کنید")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+            items(items, key = { it.id }) { item ->
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (item.status == DownloadManager.STATUS_SUCCESSFUL) Icons.Default.CheckCircle else Icons.Default.InsertDriveFile, null, tint = Cyan)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(item.statusText, color = Muted, fontSize = 11.sp)
+                            }
+                            if (item.status == DownloadManager.STATUS_SUCCESSFUL) {
+                                IconButton(onClick = { onOpen(item) }) { Icon(Icons.Default.OpenInNew, null, tint = Cyan) }
+                            }
+                            IconButton(onClick = { onRemove(item) }) { Icon(Icons.Default.DeleteOutline, null, tint = Muted) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth().height(5.dp), color = Cyan, trackColor = Color(0xFF26364A))
+                        Spacer(Modifier.height(5.dp))
+                        Text(formatBytes(item.downloaded) + " / " + if (item.total > 0) formatBytes(item.total) else "نامشخص", color = Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserScreen(address: String, onAddress: (String) -> Unit, onDownload: (String) -> Unit) {
+    var field by remember { mutableStateOf(address) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = field, onValueChange = { field = it }, modifier = Modifier.weight(1f), singleLine = true,
+                placeholder = { Text("آدرس وب‌سایت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF2A3A50), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+            )
+            IconButton(onClick = {
+                val target = if (field.startsWith("http://") || field.startsWith("https://")) field else "https://" + field
+                field = target
+                onAddress(target)
+                webView?.loadUrl(target)
+            }) { Icon(Icons.Default.ArrowForward, null, tint = Cyan) }
+        }
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+            WebView(ctx).apply {
+                webView = this
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        if (!url.isNullOrBlank()) { field = url; onAddress(url) }
+                    }
+                }
+                setDownloadListener { downloadUrl, _, _, _, _ -> onDownload(downloadUrl) }
+                loadUrl(address)
+            }
+        })
+    }
+}
+
+@Composable
+private fun FilesScreen(items: List<DownloadItem>, onOpen: (DownloadItem) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Text("فایل‌های دریافت‌شده", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("فایل‌های دانلودشده توسط AYDIN", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        if (items.isEmpty()) EmptyState("پوشه دانلود خالی است", "پس از تکمیل دانلود، فایل‌ها اینجا نمایش داده می‌شوند")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(items, key = { it.id }) { item ->
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { onOpen(item) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.InsertDriveFile, null, tint = Cyan)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, color = Color.White, maxLines = 1)
+                        Text(formatBytes(item.total), color = Muted, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Default.OpenInNew, null, tint = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen() {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("تنظیمات", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        FeatureRow(Icons.Default.Security, "حریم خصوصی", "دانلودها مستقیماً روی دستگاه ذخیره می‌شوند")
+        FeatureRow(Icons.Default.Folder, "مسیر ذخیره", "حافظه داخلی / Download / AYDIN")
+        FeatureRow(Icons.Default.Info, "درباره برنامه", "AYDIN Downloader • نسخه 1.0.0")
+        Spacer(Modifier.height(16.dp))
+        Text("این نسخه از موتور دانلود بومی اندروید استفاده می‌کند. ادامه انتقال پس از قطعی شبکه به پشتیبانی سرور بستگی دارد.", color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.CloudDownload, null, tint = Cyan.copy(alpha = .7f), modifier = Modifier.size(62.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = Muted, fontSize = 12.sp)
+    }
+}
+
+private fun openDownloaded(context: Context, item: DownloadItem) {
+    val uri = item.localUri?.let { Uri.parse(it) } ?: return
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 0) return "نامشخص"
+    if (bytes < 1024) return bytes.toString() + " B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return String.format(Locale.US, "%.1f MB", mb)
+    return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+}
