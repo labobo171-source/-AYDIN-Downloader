@@ -60,8 +60,18 @@ internal class SpiderCoreApi private constructor(
     fun signInState(id: String): SignInView =
         parse(request("GET", "/api/signin/" + id))
 
-    fun accountCount(): Int =
-        request("GET", "/api/accounts").optJSONArray("accounts")?.length() ?: 0
+    fun hasUsableAccount(): Boolean {
+        val accounts = request("GET", "/api/accounts").optJSONArray("accounts") ?: return false
+        for (index in 0 until accounts.length()) {
+            val account = accounts.optJSONObject(index) ?: continue
+            if (account.optBoolean("enabled", true) && account.optString("status") == "ready") return true
+        }
+        return false
+    }
+
+    fun cancelSignIn(id: String) {
+        request("DELETE", "/api/signin/" + id)
+    }
 
     private fun parse(json: JSONObject) = SignInView(
         id = json.optString("id"),
