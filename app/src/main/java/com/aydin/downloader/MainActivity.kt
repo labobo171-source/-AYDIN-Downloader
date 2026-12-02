@@ -256,7 +256,12 @@ private fun AydinApp() {
                             if (id != null) selected = 1
                         }
                     )
-                    3 -> FilesScreen(items.filter { it.status == DownloadManager.STATUS_SUCCESSFUL }) { openDownloaded(context, it) }
+                    3 -> FilesScreen(
+                        items.filter { it.status == DownloadManager.STATUS_SUCCESSFUL },
+                        engineItems.filter { it.state == "completed" && !it.outputUri.isNullOrBlank() },
+                        { openDownloaded(context, it) },
+                        { rawUri -> openDownloadedUri(context, rawUri) }
+                    )
                     else -> SettingsScreen()
                 }
             }
@@ -503,15 +508,36 @@ private fun BrowserScreen(address: String, onAddress: (String) -> Unit, onDownlo
 }
 
 @Composable
-private fun FilesScreen(items: List<DownloadItem>, onOpen: (DownloadItem) -> Unit) {
+private fun FilesScreen(
+    items: List<DownloadItem>,
+    engineItems: List<EngineDownload>,
+    onOpenNative: (DownloadItem) -> Unit,
+    onOpenUri: (String) -> Unit
+) {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Text("فایل‌های دریافت‌شده", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("فایل‌های دانلودشده توسط AYDIN", color = Muted, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("فایل‌های دریافت‌شده", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("فایل‌های تکمیل‌شده در پوشه Downloads/AYDIN", color = Muted, fontSize = 12.sp)
+            }
+            Text((items.size + engineItems.size).toString(), color = Cyan, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.height(12.dp))
-        if (items.isEmpty()) EmptyState("پوشه دانلود خالی است", "پس از تکمیل دانلود، فایل‌ها اینجا نمایش داده می‌شوند")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items, key = { it.id }) { item ->
-                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { onOpen(item) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (items.isEmpty() && engineItems.isEmpty()) EmptyState("پوشه دانلود خالی است", "پس از تکمیل دانلود، فایل‌ها اینجا نمایش داده می‌شوند")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+            items(engineItems, key = { "engine-file-" + it.id }) { item ->
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { item.outputUri?.let(onOpenUri) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.InsertDriveFile, null, tint = Cyan)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.fileName, color = Color.White, maxLines = 1)
+                        Text(formatBytes(item.total), color = Muted, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Default.OpenInNew, null, tint = Muted)
+                }
+            }
+            items(items, key = { "native-file-" + it.id }) { item ->
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { onOpenNative(item) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.InsertDriveFile, null, tint = Cyan)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -551,7 +577,14 @@ private fun EmptyState(title: String, subtitle: String) {
 }
 
 private fun openDownloaded(context: Context, item: DownloadItem) {
-    val uri = item.localUri?.let { Uri.parse(it) } ?: return
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val uri = manager.getUriForDownloadedFile(item.id)
+        ?: item.localUri?.let { Uri.parse(it) } ?: return
+    openDownloadedUri(context, uri.toString())
+}
+
+private fun openDownloadedUri(context: Context, rawUri: String) {
+    val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
