@@ -49,6 +49,8 @@ private val Cyan = Color(0xFF21D9F3)
 private val Purple = Color(0xFF9B6BFF)
 private val Muted = Color(0xFF91A4BA)
 
+data class StoredDownloadFile(val id: Long, val name: String, val size: Long, val uri: String)
+
 data class DownloadItem(
     val id: Long, val title: String, val status: Int,
     val downloaded: Long, val total: Long, val sourceUri: String, val localUri: String?
@@ -113,6 +115,29 @@ private fun enqueueDownload(context: Context, raw: String): Long? {
     }.getOrNull()
 }
 
+private fun readAydinFiles(context: Context): List<StoredDownloadFile> {
+    if (Build.VERSION.SDK_INT < 29) return emptyList()
+    val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.RELATIVE_PATH)
+    val result = mutableListOf<StoredDownloadFile>()
+    context.contentResolver.query(
+        MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection,
+        "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("Download/AYDIN/%"),
+        "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+        val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+        while (cursor.moveToNext()) {
+            val id = cursor.getLong(idCol)
+            val name = cursor.getString(nameCol) ?: "فایل بدون نام"
+            val size = cursor.getLong(sizeCol)
+            val uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
+            result.add(StoredDownloadFile(id, name, size, uri.toString()))
+        }
+    }
+    return result
+}
+
 private fun readDownloads(context: Context): List<DownloadItem> {
     val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val filter = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or
@@ -145,6 +170,7 @@ private fun AydinApp() {
     var url by remember { mutableStateOf("") }
     var browserAddress by remember { mutableStateOf("https://www.google.com") }
     var items by remember { mutableStateOf(readDownloads(context)) }
+    var storedFiles by remember { mutableStateOf(readAydinFiles(context)) }
     var message by remember { mutableStateOf<String?>(null) }
     val pendingShare by PendingShare.url.collectAsState()
     val engineItems by SegmentedDownloadEngine.items.collectAsState()
@@ -156,6 +182,7 @@ private fun AydinApp() {
     LaunchedEffect(selected) {
         while (true) {
             items = readDownloads(context)
+            storedFiles = readAydinFiles(context)
             delay(1200)
         }
     }
@@ -257,9 +284,8 @@ private fun AydinApp() {
                         }
                     )
                     3 -> FilesScreen(
+                        storedFiles,
                         items.filter { it.status == DownloadManager.STATUS_SUCCESSFUL },
-                        engineItems.filter { it.state == "completed" && !it.outputUri.isNullOrBlank() },
-                        { openDownloaded(context, it) },
                         { rawUri -> openDownloadedUri(context, rawUri) }
                     )
                     else -> SettingsScreen()
@@ -509,40 +535,39 @@ private fun BrowserScreen(address: String, onAddress: (String) -> Unit, onDownlo
 
 @Composable
 private fun FilesScreen(
-    items: List<DownloadItem>,
-    engineItems: List<EngineDownload>,
-    onOpenNative: (DownloadItem) -> Unit,
+    storedFiles: List<StoredDownloadFile>,
+    fallbackItems: List<DownloadItem>,
     onOpenUri: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("فایل‌های دریافت‌شده", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("فایل‌های تکمیل‌شده در پوشه Downloads/AYDIN", color = Muted, fontSize = 12.sp)
+                Text("فایل‌های پوشه Downloads/AYDIN", color = Muted, fontSize = 12.sp)
             }
-            Text((items.size + engineItems.size).toString(), color = Cyan, fontWeight = FontWeight.Bold)
+            Text(storedFiles.size.toString(), color = Cyan, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
-        if (items.isEmpty() && engineItems.isEmpty()) EmptyState("پوشه دانلود خالی است", "پس از تکمیل دانلود، فایل‌ها اینجا نمایش داده می‌شوند")
+        if (storedFiles.isEmpty() && fallbackItems.isEmpty()) EmptyState("پوشه دانلود خالی است", "پس از تکمیل دانلود، فایل‌ها اینجا نمایش داده می‌شوند")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-            items(engineItems, key = { "engine-file-" + it.id }) { item ->
-                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { item.outputUri?.let(onOpenUri) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            items(storedFiles, key = { "stored-" + it.id }) { file ->
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { onOpenUri(file.uri) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.InsertDriveFile, null, tint = Cyan)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(item.fileName, color = Color.White, maxLines = 1)
-                        Text(formatBytes(item.total), color = Muted, fontSize = 11.sp)
+                        Text(file.name, color = Color.White, maxLines = 1)
+                        Text(formatBytes(file.size), color = Muted, fontSize = 11.sp)
                     }
                     Icon(Icons.Default.OpenInNew, null, tint = Muted)
                 }
             }
-            items(items, key = { "native-file-" + it.id }) { item ->
-                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { onOpenNative(item) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            items(fallbackItems.filter { f -> storedFiles.none { it.name == f.title } }, key = { "fallback-" + it.id }) { file ->
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { file.localUri?.let(onOpenUri) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.InsertDriveFile, null, tint = Cyan)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, color = Color.White, maxLines = 1)
-                        Text(formatBytes(item.total), color = Muted, fontSize = 11.sp)
+                        Text(file.title, color = Color.White, maxLines = 1)
+                        Text(formatBytes(file.total), color = Muted, fontSize = 11.sp)
                     }
                     Icon(Icons.Default.OpenInNew, null, tint = Muted)
                 }
