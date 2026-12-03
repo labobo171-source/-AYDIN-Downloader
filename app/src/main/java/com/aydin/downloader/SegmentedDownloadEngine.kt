@@ -52,7 +52,13 @@ object SegmentedDownloadEngine {
     val items: StateFlow<List<EngineDownload>> = mutableItems
 
     @Synchronized private fun publish() {
-        mutableItems.value = tasks.values.sortedByDescending { it.id }.toList()
+        val snapshot = tasks.values.sortedByDescending { it.id }.toList()
+        mutableItems.value = snapshot
+        snapshot.forEach { item ->
+            contexts[item.id]?.let { context ->
+                DownloadNotifications.update(context, item)
+            }
+        }
     }
 
     fun enqueue(context: Context, rawUrl: String, requestedName: String? = null): String? {
